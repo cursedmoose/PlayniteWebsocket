@@ -1,4 +1,6 @@
-﻿using PlayniteWebsocket.Core.Events;
+﻿using PlayniteWebsocket.Core;
+using PlayniteWebsocket.Core.Commands.GameInfo;
+using PlayniteWebsocket.Core.Events;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -8,39 +10,39 @@ namespace PlayniteWebsocket.Client
     public class PlayniteWebsocketClient
     {
         private readonly Uri _uri;
-        private ClientWebSocket _ws;
-        private CancellationTokenSource _cts;
+        private readonly ClientWebSocket _ws;
+        private readonly CancellationTokenSource _cts;
 
         private readonly JsonSerializerOptions _jsonOptions = new()
         {
             PropertyNameCaseInsensitive = true
         };
 
-        private readonly Dictionary<string, Action<JsonElement>> _handlers;
+        private readonly Dictionary<string, Action<JsonElement>> _eventHandlers;
+        private readonly Dictionary<string, TaskCompletionSource<PlayniteWebsocketMessage>> _pending = [];
 
-        public event Action<PlayniteWebsocketEvent<GameStartedData>> GameStarted;
-        public event Action<PlayniteWebsocketEvent<GameStoppedData>> GameStopped;
+        public event Action<PlayniteWebsocketEvent<GameStartedData>>? GameStarted;
+        public event Action<PlayniteWebsocketEvent<GameStoppedData>>? GameStopped;
 
-        public event Action<string> RawMessage;
-        public event Action Connected;
-        public event Action Disconnected;
+        public event Action? Connected;
+        public event Action? Disconnected;
 
         public PlayniteWebsocketClient(string url)
         {
             _uri = new Uri(url);
 
-            _handlers = new Dictionary<string, Action<JsonElement>>
+            _eventHandlers = new Dictionary<string, Action<JsonElement>>
             {
                 [PlayniteWebsocketEventTypes.GameStarted] = HandleGameStarted,
                 [PlayniteWebsocketEventTypes.GameStopped] = HandleGameStopped
             };
+
+            _cts = new CancellationTokenSource();
+            _ws = new ClientWebSocket();
         }
 
         public async Task Connect()
         {
-            _cts = new CancellationTokenSource();
-            _ws = new ClientWebSocket();
-
             await _ws.ConnectAsync(_uri, _cts.Token);
             Connected?.Invoke();
 
@@ -58,10 +60,7 @@ namespace PlayniteWebsocket.Client
                     await _ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None);
                 }
             }
-            catch
-            {
-                // swallow for v1
-            }
+            catch { }
 
             Disconnected?.Invoke();
         }
@@ -81,31 +80,37 @@ namespace PlayniteWebsocket.Client
 
                     var msg = Encoding.UTF8.GetString(buffer, 0, result.Count);
 
-                    RawMessage?.Invoke(msg);
                     HandleMessage(msg);
                 }
             }
-            catch
-            {
-                // swallow for v1
-            }
+            catch { }
 
             Disconnected?.Invoke();
         }
 
-        private void HandleMessage(string msg)
+        private void HandleMessage(string json)
         {
-            using var doc = JsonDocument.Parse(msg);
-            var root = doc.RootElement;
+            var message = JsonSerializer.Deserialize<PlayniteWebsocketMessage>(json, _jsonOptions);
 
-            if (!root.TryGetProperty("Type", out var typeProp))
+            if (message == null)
                 return;
 
-            var type = typeProp.GetString();
-
-            if (_handlers.TryGetValue(type, out var handler))
+            if (message.Type == PlayniteWebsocketMessageType.Response)
             {
-                handler(root);
+                if (_pending.TryGetValue(message.RequestId, out var tcs))
+                {
+                    _pending.Remove(message.RequestId);
+                    tcs.SetResult(message);
+                }
+                return;
+            }
+
+            if (message.Type == PlayniteWebsocketMessageType.Event)
+            {
+                if (_eventHandlers.TryGetValue(message.Name, out var handler))
+                {
+                    handler(message.Data);
+                }
             }
         }
 
@@ -129,20 +134,41 @@ namespace PlayniteWebsocket.Client
                 GameStopped?.Invoke(evt);
         }
 
-        // Optional command support (can evolve later)
-        public async Task SendCommand(string name, object data = null)
+        public Task<TResponse> Send<TRequest, TResponse>(string name, TRequest data)
         {
-            var payload = new
+            var requestId = Guid.NewGuid().ToString();
+
+            var tcs = new TaskCompletionSource<PlayniteWebsocketMessage>();
+            _pending[requestId] = tcs;
+
+            var message = new PlayniteWebsocketMessage
             {
-                Type = "Command",
+                Type = PlayniteWebsocketMessageType.Request,
                 Name = name,
-                Data = data
+                RequestId = requestId,
+                Data = JsonSerializer.SerializeToElement(data, _jsonOptions)
             };
 
-            var json = JsonSerializer.Serialize(payload, _jsonOptions);
+            var json = JsonSerializer.Serialize(message, _jsonOptions);
             var bytes = Encoding.UTF8.GetBytes(json);
 
-            await _ws.SendAsync(bytes, WebSocketMessageType.Text, true, _cts.Token);
+            _ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None);
+
+            return AwaitResponse<TResponse>(tcs);
+        }
+
+        private async Task<TResponse> AwaitResponse<TResponse>(TaskCompletionSource<PlayniteWebsocketMessage> tcs)
+        {
+            var msg = await tcs.Task;
+            return msg.Data.Deserialize<TResponse>(_jsonOptions)!;
+        }
+
+        public async Task<GameInfoResponse> GetGameInfo(Guid gameId)
+        {
+            return await Send<GameInfoRequest, GameInfoResponse>(
+                "GameInfo",
+                new GameInfoRequest { GameId = gameId }
+            );
         }
     }
 }
