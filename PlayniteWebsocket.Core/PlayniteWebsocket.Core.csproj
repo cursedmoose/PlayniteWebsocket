@@ -9,4 +9,8 @@
 	<Authors>CursedMoose</Authors>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="System.Text.Json" Version="10.0.7" />
+  </ItemGroup>
+
 </Project>

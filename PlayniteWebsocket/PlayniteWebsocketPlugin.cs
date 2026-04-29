@@ -31,7 +31,7 @@ namespace PlayniteWebsocket.Plugin
             {
                 HasSettings = true
             };
-            _ws = new PlayniteWebsocketServer(settings.Settings.Port);
+            _ws = new PlayniteWebsocketServer(settings.Settings.Port, api);
         }
 
         private void StartWebsocket()
@@ -61,7 +61,7 @@ namespace PlayniteWebsocket.Plugin
         public void RestartWebsocket()
         {
             _ws?.Stop(); // implement this
-            _ws = new PlayniteWebsocketServer(settings.Settings.Port);
+            _ws = new PlayniteWebsocketServer(settings.Settings.Port, PlayniteApi);
             StartWebsocket();
         }
 

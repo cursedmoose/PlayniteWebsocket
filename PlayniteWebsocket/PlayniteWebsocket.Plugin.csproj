@@ -89,6 +89,10 @@
       <DependentUpon>PlayniteWebsocketSettingsView.xaml</DependentUpon>
     </Compile>
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Websocket\Commands\RequestContext.cs" />
+    <Compile Include="Websocket\Commands\CommandDispatcher.cs" />
+    <Compile Include="Websocket\Commands\GameInfoCommandHandler.cs" />
+    <Compile Include="Websocket\Commands\IPlayniteCommandHandler.cs" />
     <Compile Include="Websocket\PlayniteWebsocketServer.cs" />
   </ItemGroup>
   <ItemGroup>
