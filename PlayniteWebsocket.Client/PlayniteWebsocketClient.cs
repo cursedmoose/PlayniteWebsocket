@@ -1,9 +1,9 @@
 ﻿using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using PlayniteWebsocket.Client.Events;
 using PlayniteWebsocket.Core;
+using PlayniteWebsocket.Core.Commands;
 using PlayniteWebsocket.Core.Commands.GameInfo;
 using PlayniteWebsocket.Core.Events;
-using PlayniteWebsocket.Client.Events;
 using System.Net.WebSockets;
 using System.Text;
 
@@ -23,7 +23,7 @@ namespace PlayniteWebsocket.Client
 
         private readonly Dictionary<string, IEventHandler> _eventHandlers;
 
-        private readonly Dictionary<string, TaskCompletionSource<object>> _pending = [];
+        private readonly Dictionary<string, TaskCompletionSource<string>> _pending = [];
 
         public event Action<GameStartedData> GameStarted;
         public event Action<GameStoppedData> GameStopped;
@@ -128,7 +128,7 @@ namespace PlayniteWebsocket.Client
                 if (_pending.TryGetValue(message.RequestId, out var tcs))
                 {
                     _pending.Remove(message.RequestId);
-                    tcs.TrySetResult(JObject.FromObject(message.Data));
+                    tcs.TrySetResult(message.Data);
                 }
                 else
                 {
@@ -148,17 +148,17 @@ namespace PlayniteWebsocket.Client
             Console.WriteLine($"[WS] Unknown message type: {message.Type} | Raw: {json}");
         }
 
-        public Task<TResponse?> Send<TRequest, TResponse>(TRequest data)
+        public Task<TResponse?> Send<TRequest, TResponse>(string commandType, TRequest data)
         {
             var requestId = Guid.NewGuid().ToString();
 
-            var tcs = new TaskCompletionSource<object>();
+            var tcs = new TaskCompletionSource<string>();
             _pending[requestId] = tcs;
 
             var message = new PlayniteWebsocketMessage
             {
                 Type = PlayniteWebsocketMessageType.Request,
-                Name = "",
+                Name = commandType,
                 RequestId = requestId,
                 Data = JsonConvert.SerializeObject(data)
             };
@@ -171,13 +171,13 @@ namespace PlayniteWebsocket.Client
             return AwaitResponse<TResponse>(tcs);
         }
 
-        private static async Task<TResponse?> AwaitResponse<TResponse>(TaskCompletionSource<object> tcs)
+        private static async Task<TResponse?> AwaitResponse<TResponse>(TaskCompletionSource<string> tcs)
         {
             var obj = await tcs.Task;
 
             try
             {
-                return (TResponse)obj;
+                return JsonConvert.DeserializeObject<TResponse>(obj);
             }
             catch (Exception ex)
             {
@@ -189,6 +189,7 @@ namespace PlayniteWebsocket.Client
         public async Task<GameInfoResponse?> GetGameInfo(Guid gameId)
         {
             return await Send<GameInfoRequest, GameInfoResponse>(
+                CommandTypes.GameInfo,
                 new GameInfoRequest { GameId = gameId }
             );
         }
