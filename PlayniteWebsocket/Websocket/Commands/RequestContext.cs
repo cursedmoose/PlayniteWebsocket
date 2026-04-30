@@ -1,17 +1,11 @@
 ﻿using Playnite.SDK;
-using System.Text.Json;
+using Newtonsoft.Json;
 
 namespace PlayniteWebsocket.Plugin.Websocket.Commands
 {
     public class RequestContext
     {
-        public IPlayniteAPI Api { get; }
-        public JsonSerializerOptions JsonOptions { get; }
-
-        public RequestContext(IPlayniteAPI api, JsonSerializerOptions jsonOptions)
-        {
-            Api = api;
-            JsonOptions = jsonOptions;
-        }
+        public IPlayniteAPI Api { get; set; }
+        public JsonSerializerSettings JsonOptions { get; set; }
     }
 }

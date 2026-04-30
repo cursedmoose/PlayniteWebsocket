@@ -3,7 +3,8 @@ using PlayniteWebsocket.Core.Commands.GameInfo;
 using PlayniteWebsocket.Core.Events;
 using System.Net.WebSockets;
 using System.Text;
-using System.Text.Json;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace PlayniteWebsocket.Client
 {
@@ -13,16 +14,19 @@ namespace PlayniteWebsocket.Client
         private readonly ClientWebSocket _ws;
         private readonly CancellationTokenSource _cts;
 
-        private readonly JsonSerializerOptions _jsonOptions = new()
+        private readonly JsonSerializerSettings _jsonSettings = new()
         {
-            PropertyNameCaseInsensitive = true
+            ContractResolver = new Newtonsoft.Json.Serialization.CamelCasePropertyNamesContractResolver(),
+            MissingMemberHandling = MissingMemberHandling.Ignore
         };
 
-        private readonly Dictionary<string, Action<JsonElement>> _eventHandlers;
-        private readonly Dictionary<string, TaskCompletionSource<PlayniteWebsocketMessage>> _pending = [];
+        private readonly Dictionary<string, Action<object>> _eventHandlers;
 
-        public event Action<PlayniteWebsocketEvent<GameStartedData>>? GameStarted;
-        public event Action<PlayniteWebsocketEvent<GameStoppedData>>? GameStopped;
+        // FIX: must support generic response payload
+        private readonly Dictionary<string, TaskCompletionSource<object>> _pending = new();
+
+        public event Action<GameStartedData>? GameStarted;
+        public event Action<GameStoppedData>? GameStopped;
 
         public event Action? Connected;
         public event Action? Disconnected;
@@ -31,7 +35,7 @@ namespace PlayniteWebsocket.Client
         {
             _uri = new Uri(url);
 
-            _eventHandlers = new Dictionary<string, Action<JsonElement>>
+            _eventHandlers = new Dictionary<string, Action<object>>
             {
                 [PlayniteWebsocketEventTypes.GameStarted] = HandleGameStarted,
                 [PlayniteWebsocketEventTypes.GameStopped] = HandleGameStopped
@@ -53,9 +57,9 @@ namespace PlayniteWebsocket.Client
         {
             try
             {
-                _cts?.Cancel();
+                _cts.Cancel();
 
-                if (_ws != null && _ws.State == WebSocketState.Open)
+                if (_ws.State == WebSocketState.Open)
                 {
                     await _ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None);
                 }
@@ -68,17 +72,27 @@ namespace PlayniteWebsocket.Client
         private async Task ReceiveLoop()
         {
             var buffer = new byte[8192];
+            var sb = new StringBuilder();
 
             try
             {
                 while (_ws.State == WebSocketState.Open)
                 {
-                    var result = await _ws.ReceiveAsync(buffer, _cts.Token);
+                    WebSocketReceiveResult result;
 
-                    if (result.MessageType == WebSocketMessageType.Close)
-                        break;
+                    do
+                    {
+                        result = await _ws.ReceiveAsync(buffer, _cts.Token);
 
-                    var msg = Encoding.UTF8.GetString(buffer, 0, result.Count);
+                        if (result.MessageType == WebSocketMessageType.Close)
+                            return;
+
+                        sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
+
+                    } while (!result.EndOfMessage);
+
+                    var msg = sb.ToString();
+                    sb.Clear();
 
                     HandleMessage(msg);
                 }
@@ -90,66 +104,95 @@ namespace PlayniteWebsocket.Client
 
         private void HandleMessage(string json)
         {
-            var message = JsonSerializer.Deserialize<PlayniteWebsocketMessage>(json, _jsonOptions);
+            PlayniteWebsocketMessage? message;
+
+            try
+            {
+                message = JsonConvert.DeserializeObject<PlayniteWebsocketMessage>(json, _jsonSettings);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[WS] Failed to deserialize message: {ex}");
+                return;
+            }
 
             if (message == null)
+            {
+                Console.WriteLine($"[WS] Received null message: {json}");
                 return;
+            }
 
             if (message.Type == PlayniteWebsocketMessageType.Response)
             {
                 if (_pending.TryGetValue(message.RequestId, out var tcs))
                 {
                     _pending.Remove(message.RequestId);
-                    tcs.SetResult(message);
+                    tcs.TrySetResult(JObject.FromObject(message.Data));
+                }
+                else
+                {
+                    Console.WriteLine($"[WS] Unmatched response: {message.RequestId}");
                 }
                 return;
             }
 
             if (message.Type == PlayniteWebsocketMessageType.Event)
             {
-                if (_eventHandlers.TryGetValue(message.Name, out var handler))
+                if (message.Name != null &&
+                    _eventHandlers.TryGetValue(message.Name, out var handler))
                 {
-                    handler(message.Data);
+                    try
+                    {
+                        handler(message.Data);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[WS] Handler error for {message.Name}: {ex}");
+                    }
                 }
+                else
+                {
+                    Console.WriteLine($"[WS] Unknown event type: {message.Name}");
+                }
+
+                return;
             }
+
+            Console.WriteLine($"[WS] Unknown message type: {message.Type} | Raw: {json}");
         }
 
-        private void HandleGameStarted(JsonElement root)
+        private void HandleGameStarted(object evt)
         {
-            var evt = JsonSerializer.Deserialize<PlayniteWebsocketEvent<GameStartedData>>(
-                root.GetRawText(),
-                _jsonOptions);
+            var data = (GameStartedData)evt;
+            if (data == null) return;
 
-            if (evt != null)
-                GameStarted?.Invoke(evt);
+            GameStarted?.Invoke(data);
         }
 
-        private void HandleGameStopped(JsonElement root)
+        private void HandleGameStopped(object evt)
         {
-            var evt = JsonSerializer.Deserialize<PlayniteWebsocketEvent<GameStoppedData>>(
-                root.GetRawText(),
-                _jsonOptions);
+            var data = (GameStoppedData)evt;
+            if (data == null) return;
 
-            if (evt != null)
-                GameStopped?.Invoke(evt);
+            GameStopped?.Invoke(data);
         }
 
-        public Task<TResponse> Send<TRequest, TResponse>(string name, TRequest data)
+        public Task<TResponse?> Send<TRequest, TResponse>(TRequest data)
         {
             var requestId = Guid.NewGuid().ToString();
 
-            var tcs = new TaskCompletionSource<PlayniteWebsocketMessage>();
+            var tcs = new TaskCompletionSource<object>();
             _pending[requestId] = tcs;
 
             var message = new PlayniteWebsocketMessage
             {
                 Type = PlayniteWebsocketMessageType.Request,
-                Name = name,
+                Name = "",
                 RequestId = requestId,
-                Data = JsonSerializer.SerializeToElement(data, _jsonOptions)
+                Data = data
             };
 
-            var json = JsonSerializer.Serialize(message, _jsonOptions);
+            var json = JsonConvert.SerializeObject(message, _jsonSettings);
             var bytes = Encoding.UTF8.GetBytes(json);
 
             _ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None);
@@ -157,16 +200,24 @@ namespace PlayniteWebsocket.Client
             return AwaitResponse<TResponse>(tcs);
         }
 
-        private async Task<TResponse> AwaitResponse<TResponse>(TaskCompletionSource<PlayniteWebsocketMessage> tcs)
+        private async Task<TResponse?> AwaitResponse<TResponse>(TaskCompletionSource<object> tcs)
         {
-            var msg = await tcs.Task;
-            return msg.Data.Deserialize<TResponse>(_jsonOptions)!;
+            var obj = await tcs.Task;
+
+            try
+            {
+                return (TResponse)obj;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[WS] Failed to deserialize response: {ex}");
+                return default;
+            }
         }
 
-        public async Task<GameInfoResponse> GetGameInfo(Guid gameId)
+        public async Task<GameInfoResponse?> GetGameInfo(Guid gameId)
         {
             return await Send<GameInfoRequest, GameInfoResponse>(
-                "GameInfo",
                 new GameInfoRequest { GameId = gameId }
             );
         }

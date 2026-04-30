@@ -1,6 +1,6 @@
 ﻿namespace PlayniteWebsocket.Core.Commands
 {
-    public static class PlayniteCommandTypes
+    public static class CommandTypes
     {
         public const string Command = "Command";
 

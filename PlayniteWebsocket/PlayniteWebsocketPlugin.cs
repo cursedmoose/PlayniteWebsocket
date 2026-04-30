@@ -1,17 +1,11 @@
-﻿using Fleck;
-using Playnite.SDK;
+﻿using Playnite.SDK;
 using Playnite.SDK.Events;
-using Playnite.SDK.Models;
 using Playnite.SDK.Plugins;
+using PlayniteWebsocket.Core;
 using PlayniteWebsocket.Core.Events;
 using PlayniteWebsocket.Plugin.Websocket;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Runtime;
-using System.Text;
-using System.Text.Json;
-using System.Threading.Tasks;
+using Newtonsoft.Json;
 using System.Windows.Controls;
 
 namespace PlayniteWebsocket.Plugin
@@ -65,6 +59,17 @@ namespace PlayniteWebsocket.Plugin
             StartWebsocket();
         }
 
+        public override void OnGameSelected(OnGameSelectedEventArgs args)
+        {
+            _ws.BroadcastEvent(
+                PlayniteWebsocketEventTypes.GameStarted,
+                new GameStartedData
+                {
+                    GameId = args.NewValue[0].GameId,
+                    GameName = args.NewValue[0].Name,
+                });
+        }
+
         public override void OnGameInstalled(OnGameInstalledEventArgs args)
         {
             // Add code to be executed when game is finished installing.
@@ -72,16 +77,14 @@ namespace PlayniteWebsocket.Plugin
 
         public override void OnGameStarted(OnGameStartedEventArgs args)
         {
-            _ws.Broadcast(new PlayniteWebsocketEvent<GameStartedData>
-            {
-                Type = PlayniteWebsocketEventTypes.GameStarted,
-                Data = new GameStartedData
+            _ws.BroadcastEvent(
+                PlayniteWebsocketEventTypes.GameStarted,
+                new GameStartedData
                 {
+                    Id = args.Game.Id,
                     GameId = args.Game.GameId,
-                    GameName = args.Game.Name
-                },
-                Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
-            });
+                    GameName = args.Game.Name,
+                });
         }
 
         public override void OnGameStarting(OnGameStartingEventArgs args)
@@ -91,16 +94,13 @@ namespace PlayniteWebsocket.Plugin
 
         public override void OnGameStopped(OnGameStoppedEventArgs args)
         {
-            _ws.Broadcast(new PlayniteWebsocketEvent<GameStoppedData>
-            {
-                Type = PlayniteWebsocketEventTypes.GameStopped,
-                Data = new GameStoppedData
+            _ws.BroadcastEvent(
+                PlayniteWebsocketEventTypes.GameStarted,
+                new GameStoppedData
                 {
                     GameId = args.Game.GameId,
-                    GameName = args.Game.Name
-                },
-                Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
-            });
+                    GameName = args.Game.Name,
+                });
         }
 
         public override void OnGameUninstalled(OnGameUninstalledEventArgs args)

@@ -1,35 +1,52 @@
-﻿using Fleck;
-using Playnite.SDK;
-using PlayniteWebsocket.Core.Commands;
+﻿using PlayniteWebsocket.Core;
 using PlayniteWebsocket.Plugin.Websocket.Commands;
+using System;
 using System.Collections.Generic;
-using System.Linq;
+using Newtonsoft.Json;
 
-namespace PlayniteWebsocket.Plugin.Commands
+public class CommandDispatcher
 {
-    public class CommandDispatcher
+    private readonly Dictionary<string, IPlayniteCommandHandler> _handlers;
+    private readonly JsonSerializerSettings _json;
+
+    public CommandDispatcher(JsonSerializerSettings json)
     {
-        private readonly Dictionary<string, IPlayniteCommandHandler> _handlers;
-        private static readonly ILogger logger = LogManager.GetLogger();
+        _json = json;
+        _handlers = new Dictionary<string, IPlayniteCommandHandler>();
 
-        public CommandDispatcher(IEnumerable<IPlayniteCommandHandler> handlers)
+        foreach (var command in CommandRegistry.Commands.Values)
         {
-            _handlers = handlers.ToDictionary(h => h.Name);
-        }
+            var name = command.Name;
+            var handlerType = command.HandlerType;
 
-        public void Dispatch(IWebSocketConnection socket, PlayniteWebsocketCommand command, RequestContext context)
+            if (_handlers.ContainsKey(name))
+                continue;
+
+            var handler = (IPlayniteCommandHandler)Activator.CreateInstance(handlerType);
+
+            _handlers[name] = handler;
+        }
+    }
+
+    public PlayniteWebsocketMessage Dispatch(PlayniteWebsocketMessage message, RequestContext context)
+    {
+
+        if (!CommandRegistry.Commands.TryGetValue(message.Name, out var command))
+            throw new InvalidOperationException($"Unknown command: {message.Name}");
+
+        var request = message.Data;
+
+        if (!_handlers.TryGetValue(command.Name, out var handler))
+            throw new InvalidOperationException($"Handler not found: {command.HandlerType}");
+
+        var response = handler.Handle(request, context);
+
+        return new PlayniteWebsocketMessage
         {
-            if (command.Type != PlayniteCommandTypes.Command)
-                return;
-
-            if (_handlers.TryGetValue(command.Name, out var handler))
-            {
-                handler.Handle(socket, command, context);
-            }
-            else
-            {
-                logger.Warn($"Unknown command: {command.Name}");
-            }
-        }
+            Type = PlayniteWebsocketMessageType.Response,
+            Name = message.Name,
+            RequestId = message.RequestId,
+            Data = response
+        };
     }
 }

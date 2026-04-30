@@ -1,13 +1,12 @@
 ﻿using Fleck;
 using Playnite.SDK;
-using PlayniteWebsocket.Core.Commands;
+using PlayniteWebsocket.Core;
 using PlayniteWebsocket.Core.Events;
-using PlayniteWebsocket.Plugin.Commands;
 using PlayniteWebsocket.Plugin.Websocket.Commands;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
+using Newtonsoft.Json;
 
 namespace PlayniteWebsocket.Plugin.Websocket
 {
@@ -26,19 +25,14 @@ namespace PlayniteWebsocket.Plugin.Websocket
             _port = port;
             _host = $"ws://0.0.0.0:{port}";
             _server = new WebSocketServer(_host);
-            var jsonOptions = new JsonSerializerOptions
+            var jsonOptions = new JsonSerializerSettings
             {
-                PropertyNameCaseInsensitive = true
+                ContractResolver = new Newtonsoft.Json.Serialization.CamelCasePropertyNamesContractResolver(),
+                MissingMemberHandling = MissingMemberHandling.Ignore
             };
 
-            _context = new RequestContext(api, jsonOptions);
-
-            var handlers = new List<IPlayniteCommandHandler>
-            {
-                new GameInfoCommandHandler()
-            };
-
-            _dispatcher = new CommandDispatcher(handlers);
+        _context = new RequestContext { Api = api, JsonOptions = jsonOptions };
+            _dispatcher = new CommandDispatcher(jsonOptions);
         }
 
         internal void Start()
@@ -63,19 +57,13 @@ namespace PlayniteWebsocket.Plugin.Websocket
                 {
                     logger.Info($"WS IN: {message}");
 
-                    try
-                    {
-                        var command = Deserialize(message);
+                    var command = Deserialize(message);
 
-                        if (command == null)
-                            return;
+                    if (command == null)
+                        return;
 
-                        _dispatcher.Dispatch(socket, command, _context);
-                    }
-                    catch (Exception ex)
-                    {
-                        logger.Error(ex, "Failed to process WS message");
-                    }
+                    var response = _dispatcher.Dispatch(command, _context);
+                    Send(socket, response);
                 };
             });
         }
@@ -85,20 +73,57 @@ namespace PlayniteWebsocket.Plugin.Websocket
             _server.Dispose();
         }
 
-        internal void Broadcast<T>(PlayniteWebsocketEvent<T> evt)
+        internal void Broadcast(PlayniteWebsocketMessage message)
         {
-            var json = JsonSerializer.Serialize(evt, _context.JsonOptions);
+            var json = JsonConvert.SerializeObject(message, _context.JsonOptions);
+            logger.Info($"Sending to {_clients.Count} clients!");
 
             foreach (var client in _clients.ToList())
             {
                 if (client.IsAvailable)
+                {
                     client.Send(json);
+                }
             }
         }
-
-        private PlayniteWebsocketCommand Deserialize(string json)
+        internal void Send(IWebSocketConnection websocket, PlayniteWebsocketMessage message)
         {
-            return JsonSerializer.Deserialize<PlayniteWebsocketCommand>(json, _context.JsonOptions);
+            var json = JsonConvert.SerializeObject(message, _context.JsonOptions);
+            websocket.Send(json);
+        }
+
+        private PlayniteWebsocketMessage WrapEvent<T>(string name, T data)
+        {
+            return new PlayniteWebsocketMessage
+            {
+                Type = PlayniteWebsocketMessageType.Event,
+                Name = name,
+                Data = JsonConvert.SerializeObject(data, _context.JsonOptions)
+            };
+        }
+
+        internal void BroadcastEvent<T>(string name, T data)
+        {
+            var message = WrapEvent(name, data);
+            Broadcast(message);
+        }
+
+        private string Serialize(PlayniteWebsocketMessage message)
+        {
+            return JsonConvert.SerializeObject(message, _context.JsonOptions);
+        }
+
+        private PlayniteWebsocketMessage Deserialize(string message)
+        {
+            try
+            {
+                return JsonConvert.DeserializeObject<PlayniteWebsocketMessage>(message, _context.JsonOptions);
+            }
+            catch (Exception e)
+            {
+                logger.Warn($"Failed to deserialize into PlayniteWebsocketMessage: {message}");
+                return null;
+            }
         }
     }
 }
