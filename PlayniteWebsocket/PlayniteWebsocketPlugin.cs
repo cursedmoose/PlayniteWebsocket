@@ -95,7 +95,7 @@ namespace PlayniteWebsocket.Plugin
         public override void OnGameStopped(OnGameStoppedEventArgs args)
         {
             _ws.BroadcastEvent(
-                PlayniteWebsocketEventTypes.GameStarted,
+                PlayniteWebsocketEventTypes.GameStopped,
                 new GameStoppedData
                 {
                     GameId = args.Game.GameId,
