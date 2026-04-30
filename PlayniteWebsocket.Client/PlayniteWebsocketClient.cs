@@ -4,6 +4,7 @@ using PlayniteWebsocket.Core;
 using PlayniteWebsocket.Core.Commands;
 using PlayniteWebsocket.Core.Commands.GameInfo;
 using PlayniteWebsocket.Core.Events;
+using PlayniteWebsocket.Core.Events.Game;
 using System.Net.WebSockets;
 using System.Text;
 
@@ -25,6 +26,8 @@ namespace PlayniteWebsocket.Client
 
         private readonly Dictionary<string, TaskCompletionSource<string>> _pending = [];
 
+        public event Action<GameInstalledData> GameInstalled;
+        public event Action<GameSelectedData> GameSelected;
         public event Action<GameStartedData> GameStarted;
         public event Action<GameStoppedData> GameStopped;
 
@@ -41,6 +44,8 @@ namespace PlayniteWebsocket.Client
 
             _eventHandlers = new()
             {
+                [PlayniteWebsocketEventTypes.GameInstalled] = new PlayniteEventHandler<GameInstalledData>(GameInstalled, _jsonSettings),
+                [PlayniteWebsocketEventTypes.GameSelected] = new PlayniteEventHandler<GameSelectedData>(GameSelected, _jsonSettings),
                 [PlayniteWebsocketEventTypes.GameStarted] = new PlayniteEventHandler<GameStartedData>(GameStarted, _jsonSettings),
                 [PlayniteWebsocketEventTypes.GameStopped] = new PlayniteEventHandler<GameStoppedData>(GameStopped, _jsonSettings),
             };

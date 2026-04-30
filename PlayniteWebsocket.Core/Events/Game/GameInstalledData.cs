@@ -1,6 +1,6 @@
-﻿namespace PlayniteWebsocket.Core.Events
+﻿namespace PlayniteWebsocket.Core.Events.Game
 {
-    public class GameStartedData
+    public class GameInstalledData
     {
         public Guid Id { get; set; }
         public string GameId { get; set; }

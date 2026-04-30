@@ -1,12 +1,11 @@
 ﻿using Playnite.SDK;
 using Playnite.SDK.Events;
 using Playnite.SDK.Plugins;
-using PlayniteWebsocket.Core;
 using PlayniteWebsocket.Core.Events;
 using PlayniteWebsocket.Plugin.Websocket;
 using System;
-using Newtonsoft.Json;
 using System.Windows.Controls;
+using PlayniteWebsocket.Core.Events.Game;
 
 namespace PlayniteWebsocket.Plugin
 {
@@ -54,7 +53,7 @@ namespace PlayniteWebsocket.Plugin
 
         public void RestartWebsocket()
         {
-            _ws?.Stop(); // implement this
+            _ws?.Stop();
             _ws = new PlayniteWebsocketServer(settings.Settings.Port, PlayniteApi);
             StartWebsocket();
         }
@@ -63,7 +62,7 @@ namespace PlayniteWebsocket.Plugin
         {
             _ws.BroadcastEvent(
                 PlayniteWebsocketEventTypes.GameStarted,
-                new GameStartedData
+                new GameSelectedData
                 {
                     GameId = args.NewValue[0].GameId,
                     GameName = args.NewValue[0].Name,
@@ -72,7 +71,13 @@ namespace PlayniteWebsocket.Plugin
 
         public override void OnGameInstalled(OnGameInstalledEventArgs args)
         {
-            // Add code to be executed when game is finished installing.
+            _ws.BroadcastEvent(
+                PlayniteWebsocketEventTypes.GameInstalled,
+                new GameStartedData
+                {
+                    GameId = args.Game.GameId,
+                    GameName = args.Game.Name,
+                });
         }
 
         public override void OnGameStarted(OnGameStartedEventArgs args)

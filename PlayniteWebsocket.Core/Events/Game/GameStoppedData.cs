@@ -1,4 +1,4 @@
-﻿namespace PlayniteWebsocket.Core.Events
+﻿namespace PlayniteWebsocket.Core.Events.Game
 {
     public class GameStoppedData
     {
