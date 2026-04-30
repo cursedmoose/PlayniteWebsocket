@@ -94,7 +94,14 @@ namespace PlayniteWebsocket.Plugin
 
         public override void OnGameStarting(OnGameStartingEventArgs args)
         {
-            // Add code to be executed when game is preparing to be started.
+            _ws.BroadcastEvent(
+                PlayniteWebsocketEventTypes.GameStarting,
+                new GameStartedData
+                {
+                    Id = args.Game.Id,
+                    GameId = args.Game.GameId,
+                    GameName = args.Game.Name,
+                });
         }
 
         public override void OnGameStopped(OnGameStoppedEventArgs args)
@@ -110,7 +117,13 @@ namespace PlayniteWebsocket.Plugin
 
         public override void OnGameUninstalled(OnGameUninstalledEventArgs args)
         {
-            // Add code to be executed when game is uninstalled.
+            _ws.BroadcastEvent(
+                PlayniteWebsocketEventTypes.GameUninstalled,
+                new GameUninstalledData
+                {
+                    GameId = args.Game.GameId,
+                    GameName = args.Game.Name,
+                });
         }
 
         public override void OnApplicationStarted(OnApplicationStartedEventArgs args)
