@@ -1,19 +1,17 @@
 ﻿using Fleck;
+using Newtonsoft.Json;
 using Playnite.SDK;
 using PlayniteWebsocket.Core;
-using PlayniteWebsocket.Core.Events;
 using PlayniteWebsocket.Plugin.Websocket.Commands;
-using System;
 using System.Collections.Generic;
 using System.Linq;
-using Newtonsoft.Json;
 
 namespace PlayniteWebsocket.Plugin.Websocket
 {
     internal class PlayniteWebsocketServer
     {
         private static readonly ILogger logger = LogManager.GetLogger();
-        private WebSocketServer _server;
+        private readonly WebSocketServer _server;
         private readonly List<IWebSocketConnection> _clients = new List<IWebSocketConnection>();
         private readonly CommandDispatcher _dispatcher;
         private readonly int _port;
@@ -57,7 +55,7 @@ namespace PlayniteWebsocket.Plugin.Websocket
                 {
                     logger.Info($"WS IN: {message}");
 
-                    var command = Deserialize(message);
+                    var command = JsonConvert.DeserializeObject<PlayniteWebsocketMessage>(message, _context.JsonOptions);
 
                     if (command == null)
                         return;
@@ -92,38 +90,20 @@ namespace PlayniteWebsocket.Plugin.Websocket
             websocket.Send(json);
         }
 
-        private PlayniteWebsocketMessage WrapEvent<T>(string name, T data)
+        private PlayniteWebsocketMessage WrapEvent(string name, object data)
         {
             return new PlayniteWebsocketMessage
             {
                 Type = PlayniteWebsocketMessageType.Event,
                 Name = name,
-                Data = data
+                Data = JsonConvert.SerializeObject(data)
             };
         }
 
-        internal void BroadcastEvent<T>(string name, T data)
+        internal void BroadcastEvent(string name, object data)
         {
             var message = WrapEvent(name, data);
             Broadcast(message);
-        }
-
-        private string Serialize(PlayniteWebsocketMessage message)
-        {
-            return JsonConvert.SerializeObject(message, _context.JsonOptions);
-        }
-
-        private PlayniteWebsocketMessage Deserialize(string message)
-        {
-            try
-            {
-                return JsonConvert.DeserializeObject<PlayniteWebsocketMessage>(message, _context.JsonOptions);
-            }
-            catch (Exception e)
-            {
-                logger.Warn($"Failed to deserialize into PlayniteWebsocketMessage: {message}");
-                return null;
-            }
         }
     }
 }

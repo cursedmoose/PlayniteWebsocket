@@ -46,7 +46,7 @@ public class CommandDispatcher
             Type = PlayniteWebsocketMessageType.Response,
             Name = message.Name,
             RequestId = message.RequestId,
-            Data = response
+            Data = JsonConvert.SerializeObject(response)
         };
     }
 }

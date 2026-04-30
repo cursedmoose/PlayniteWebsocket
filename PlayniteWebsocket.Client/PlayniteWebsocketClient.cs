@@ -1,10 +1,11 @@
-﻿using PlayniteWebsocket.Core;
+﻿using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using PlayniteWebsocket.Core;
 using PlayniteWebsocket.Core.Commands.GameInfo;
 using PlayniteWebsocket.Core.Events;
+using PlayniteWebsocket.Client.Events;
 using System.Net.WebSockets;
 using System.Text;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace PlayniteWebsocket.Client
 {
@@ -20,13 +21,12 @@ namespace PlayniteWebsocket.Client
             MissingMemberHandling = MissingMemberHandling.Ignore
         };
 
-        private readonly Dictionary<string, Action<object>> _eventHandlers;
+        private readonly Dictionary<string, IEventHandler> _eventHandlers;
 
-        // FIX: must support generic response payload
-        private readonly Dictionary<string, TaskCompletionSource<object>> _pending = new();
+        private readonly Dictionary<string, TaskCompletionSource<object>> _pending = [];
 
-        public event Action<GameStartedData>? GameStarted;
-        public event Action<GameStoppedData>? GameStopped;
+        public event Action<GameStartedData> GameStarted;
+        public event Action<GameStoppedData> GameStopped;
 
         public event Action? Connected;
         public event Action? Disconnected;
@@ -36,15 +36,14 @@ namespace PlayniteWebsocket.Client
         public PlayniteWebsocketClient(string url)
         {
             _uri = new Uri(url);
-
-            _eventHandlers = new Dictionary<string, Action<object>>
-            {
-                [PlayniteWebsocketEventTypes.GameStarted] = HandleGameStarted,
-                [PlayniteWebsocketEventTypes.GameStopped] = HandleGameStopped
-            };
-
             _cts = new CancellationTokenSource();
             _ws = new ClientWebSocket();
+
+            _eventHandlers = new()
+            {
+                [PlayniteWebsocketEventTypes.GameStarted] = new PlayniteEventHandler<GameStartedData>(GameStarted, _jsonSettings),
+                [PlayniteWebsocketEventTypes.GameStopped] = new PlayniteEventHandler<GameStoppedData>(GameStopped, _jsonSettings),
+            };
         }
 
         public async Task Connect()
@@ -140,43 +139,13 @@ namespace PlayniteWebsocket.Client
 
             if (message.Type == PlayniteWebsocketMessageType.Event)
             {
-                if (message.Name != null &&
-                    _eventHandlers.TryGetValue(message.Name, out var handler))
+                if (_eventHandlers.TryGetValue(message.Name, out var handler))
                 {
-                    try
-                    {
-                        handler(message.Data);
-                    }
-                    catch (Exception ex)
-                    {
-                        Console.WriteLine($"[WS] Handler error for {message.Name}: {ex}");
-                    }
+                    handler.Handle(message.Data);
                 }
-                else
-                {
-                    Console.WriteLine($"[WS] Unknown event type: {message.Name}");
-                }
-
-                return;
             }
 
             Console.WriteLine($"[WS] Unknown message type: {message.Type} | Raw: {json}");
-        }
-
-        private void HandleGameStarted(object evt)
-        {
-            var data = ((JObject)evt).ToObject<GameStartedData>();
-            if (data == null) return;
-
-            GameStarted?.Invoke(data);
-        }
-
-        private void HandleGameStopped(object evt)
-        {
-            var data = ((JObject)evt).ToObject<GameStoppedData>();
-            if (data == null) return;
-
-            GameStopped?.Invoke(data);
         }
 
         public Task<TResponse?> Send<TRequest, TResponse>(TRequest data)
@@ -191,7 +160,7 @@ namespace PlayniteWebsocket.Client
                 Type = PlayniteWebsocketMessageType.Request,
                 Name = "",
                 RequestId = requestId,
-                Data = data
+                Data = JsonConvert.SerializeObject(data)
             };
 
             var json = JsonConvert.SerializeObject(message, _jsonSettings);
@@ -202,7 +171,7 @@ namespace PlayniteWebsocket.Client
             return AwaitResponse<TResponse>(tcs);
         }
 
-        private async Task<TResponse?> AwaitResponse<TResponse>(TaskCompletionSource<object> tcs)
+        private static async Task<TResponse?> AwaitResponse<TResponse>(TaskCompletionSource<object> tcs)
         {
             var obj = await tcs.Task;
 
