@@ -98,7 +98,7 @@ namespace PlayniteWebsocket.Plugin.Websocket
             {
                 Type = PlayniteWebsocketMessageType.Event,
                 Name = name,
-                Data = JsonConvert.SerializeObject(data, _context.JsonOptions)
+                Data = data
             };
         }
 

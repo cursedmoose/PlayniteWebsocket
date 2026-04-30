@@ -31,6 +31,8 @@ namespace PlayniteWebsocket.Client
         public event Action? Connected;
         public event Action? Disconnected;
 
+        public WebSocketState Status => _ws.State;
+
         public PlayniteWebsocketClient(string url)
         {
             _uri = new Uri(url);
@@ -163,7 +165,7 @@ namespace PlayniteWebsocket.Client
 
         private void HandleGameStarted(object evt)
         {
-            var data = (GameStartedData)evt;
+            var data = ((JObject)evt).ToObject<GameStartedData>();
             if (data == null) return;
 
             GameStarted?.Invoke(data);
@@ -171,7 +173,7 @@ namespace PlayniteWebsocket.Client
 
         private void HandleGameStopped(object evt)
         {
-            var data = (GameStoppedData)evt;
+            var data = ((JObject)evt).ToObject<GameStoppedData>();
             if (data == null) return;
 
             GameStopped?.Invoke(data);
