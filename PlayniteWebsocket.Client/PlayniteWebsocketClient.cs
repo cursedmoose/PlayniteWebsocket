@@ -3,6 +3,7 @@ using PlayniteWebsocket.Client.Events;
 using PlayniteWebsocket.Core;
 using PlayniteWebsocket.Core.Commands;
 using PlayniteWebsocket.Core.Commands.GameInfo;
+using PlayniteWebsocket.Core.Commands.SearchGames;
 using PlayniteWebsocket.Core.Events;
 using PlayniteWebsocket.Core.Events.Game;
 using System.Net.WebSockets;
@@ -27,7 +28,9 @@ namespace PlayniteWebsocket.Client
         private readonly Dictionary<string, TaskCompletionSource<string>> _pending = [];
 
         public event Action<GameInstalledData> GameInstalled;
+        public event Action<GameUninstalledData> GameUninstalled;
         public event Action<GameSelectedData> GameSelected;
+        public event Action<GameStartingData> GameStarting;
         public event Action<GameStartedData> GameStarted;
         public event Action<GameStoppedData> GameStopped;
 
@@ -45,7 +48,9 @@ namespace PlayniteWebsocket.Client
             _eventHandlers = new()
             {
                 [PlayniteWebsocketEventTypes.GameInstalled] = new PlayniteEventHandler<GameInstalledData>(GameInstalled, _jsonSettings),
+                [PlayniteWebsocketEventTypes.GameUninstalled] = new PlayniteEventHandler<GameUninstalledData>(GameUninstalled, _jsonSettings),
                 [PlayniteWebsocketEventTypes.GameSelected] = new PlayniteEventHandler<GameSelectedData>(GameSelected, _jsonSettings),
+                [PlayniteWebsocketEventTypes.GameStarting] = new PlayniteEventHandler<GameStartingData>(GameStarting, _jsonSettings),
                 [PlayniteWebsocketEventTypes.GameStarted] = new PlayniteEventHandler<GameStartedData>(GameStarted, _jsonSettings),
                 [PlayniteWebsocketEventTypes.GameStopped] = new PlayniteEventHandler<GameStoppedData>(GameStopped, _jsonSettings),
             };
@@ -197,6 +202,33 @@ namespace PlayniteWebsocket.Client
                 CommandTypes.GameInfo,
                 new GameInfoRequest { GameId = gameId }
             );
+        }
+
+        public async Task<SearchGamesResponse?> SearchGames(SearchGamesRequest request)
+        {
+            return await Send<SearchGamesRequest, SearchGamesResponse>(CommandTypes.SearchGames, request);
+        }
+
+        public async Task<SearchGameItem?> GetGameInfo(string gameName)
+        {
+            var games = await Send<SearchGamesRequest, SearchGamesResponse>(
+                CommandTypes.SearchGames,
+                new SearchGamesRequest
+                {
+                    Name = gameName,
+                });
+            return games?.Games.FirstOrDefault();
+        }
+
+        public async Task<SearchGameItem?> CurrentlyPlaying()
+        {
+            var games = await Send<SearchGamesRequest, SearchGamesResponse>(
+                CommandTypes.SearchGames,
+                new SearchGamesRequest
+                {
+                    IsRunning = true,
+                });
+            return games?.Games.FirstOrDefault();
         }
     }
 }

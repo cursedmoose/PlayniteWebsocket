@@ -9,6 +9,5 @@
         public const string GameStarted = "GameStarted";
         public const string GameStopped = "GameStopped";
         public const string GameStarting = "GameStarting";
-
     }
 }

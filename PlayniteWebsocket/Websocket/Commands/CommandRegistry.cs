@@ -1,5 +1,7 @@
 ﻿using PlayniteWebsocket.Core.Commands;
 using PlayniteWebsocket.Core.Commands.GameInfo;
+using PlayniteWebsocket.Core.Commands.SearchGames;
+using PlayniteWebsocket.Plugin.Websocket.Commands.Handlers;
 using System.Collections.Generic;
 
 namespace PlayniteWebsocket.Plugin.Websocket.Commands
@@ -14,6 +16,13 @@ namespace PlayniteWebsocket.Plugin.Websocket.Commands
                 RequestType = typeof(GameInfoRequest),
                 ResponseType = typeof(GameInfoResponse),
                 HandlerType = typeof(GameInfoCommandHandler)
+            },
+            [CommandTypes.SearchGames] = new CommandDefinition
+            {
+                Name = CommandTypes.SearchGames,
+                RequestType = typeof(SearchGamesRequest),
+                ResponseType = typeof(SearchGamesResponse),
+                HandlerType = typeof(SearchGamesCommandHandler)
             }
         };
     }
